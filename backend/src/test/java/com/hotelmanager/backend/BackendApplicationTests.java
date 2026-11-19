@@ -81,9 +81,8 @@ class BackendApplicationTests {
     }
 
     long idOf(HttpResponse<String> response) {
-        var matcher = Pattern.compile("\"id\":(\\d+)").matcher(response.body());
-        assertTrue(matcher.find(), response.body());
-        return Long.parseLong(matcher.group(1));
+        return tools.jackson.databind.json.JsonMapper.builder().build()
+            .readTree(response.body()).get("id").asLong();
     }
 
     long piso(String token) throws Exception {
@@ -101,10 +100,10 @@ class BackendApplicationTests {
     }
 
     @Test void anonymousAndCsrfProtection() throws Exception {
-        for (String path : new String[]{"/api/habitaciones", "/api/pisos"}) {
+        for (String path : new String[]{"/api/habitaciones", "/api/pisos", "/api/bloqueos", "/api/bloqueos/consulta?inicio=2027-01-01&fin=2027-01-03"}) {
             assertEquals(401, send(path, "GET", null, null).statusCode());
-            assertEquals(403, send(path, "POST", "{}", null).statusCode());
-            assertEquals(401, send(path, "POST", "{}", csrf()).statusCode());
+            if (!path.contains("?")) assertEquals(403, send(path, "POST", "{}", null).statusCode());
+            if (!path.contains("?")) assertEquals(401, send(path, "POST", "{}", csrf()).statusCode());
         }
         assertEquals(302, send("/", "GET", null, null).statusCode());
         assertEquals(200, send("/login.html", "GET", null, null).statusCode());
@@ -215,9 +214,9 @@ class BackendApplicationTests {
         users.saveAndFlush(user);
         try {
             String token = login(user.getUsername(), TEST_PASSWORD);
-            for (String path : new String[]{"/api/habitaciones", "/api/pisos"}) {
+            for (String path : new String[]{"/api/habitaciones", "/api/pisos", "/api/bloqueos", "/api/bloqueos/consulta?inicio=2027-01-01&fin=2027-01-03"}) {
                 assertEquals(403, send(path, "GET", null, null).statusCode());
-                assertEquals(403, send(path, "POST", "{}", token).statusCode());
+                if (!path.contains("?")) assertEquals(403, send(path, "POST", "{}", token).statusCode());
             }
         } finally {
             users.deleteById(user.getId());
@@ -241,4 +240,96 @@ class BackendApplicationTests {
             habitaciones.deleteById(old.getId());
         }
     }
+
+    String bloqueo(long room, String inicio, String fin) {
+        return """
+            {"habitacionId":%d,"fechaInicio":"%s","fechaFin":"%s","motivo":"Reparación del baño"}
+            """.formatted(room, inicio, fin);
+    }
+
+    @Test void blockCrudDatesOverlapAndRoomProtection() throws Exception {
+        String token = login(); long floor = piso(token);
+        long room = idOf(send("/api/habitaciones", "POST", room(floor, 9191), token));
+        String url = "/api/bloqueos";
+        try {
+            assertEquals(400, send(url,"POST",bloqueo(room,"2027-01-23","2027-01-20"),token).statusCode());
+            assertEquals(400, send(url,"POST",bloqueo(room,"2027-01-20","2027-01-23").replace("Reparación del baño","   "),token).statusCode());
+            assertEquals(400, send(url,"POST",bloqueo(room,"2027-02-30","2027-03-01"),token).statusCode());
+            assertEquals(400, send(url,"POST","{}",token).statusCode());
+            assertEquals(404, send(url,"POST",bloqueo(99999999L,"2027-01-20","2027-01-23"),token).statusCode());
+            var created = send(url,"POST",bloqueo(room,"2027-01-20","2027-01-23"),token);
+            assertEquals(201, created.statusCode(),created.body());
+            String block = url + "/" + idOf(created);
+            try {
+                assertEquals(403, send(url,"POST",bloqueo(room,"2027-01-01","2027-01-02"),null).statusCode());
+                assertEquals(409, send("/api/habitaciones/" + room,"DELETE",null,token).statusCode());
+                for (String[] range : new String[][]{{"2027-01-20","2027-01-23"},{"2027-01-21","2027-01-22"},
+                    {"2027-01-19","2027-01-24"},{"2027-01-18","2027-01-20"},{"2027-01-23","2027-01-25"}}) {
+                    assertEquals(409, send(url,"POST",bloqueo(room,range[0],range[1]),token).statusCode());
+                }
+                assertEquals(200, send(block,"PUT",bloqueo(room,"2027-01-20","2027-01-23"),token).statusCode());
+                var adjacent = send(url,"POST",bloqueo(room,"2027-01-24","2027-01-24"),token);
+                assertEquals(201, adjacent.statusCode(),adjacent.body());
+                String second = url + "/" + idOf(adjacent);
+                try {
+                    assertEquals(409, send(second,"PUT",bloqueo(room,"2027-01-23","2027-01-25"),token).statusCode());
+                    assertTrue(send(url,"GET",null,null).body().contains("2027-01-24"));
+                } finally { assertEquals(204,send(second,"DELETE",null,token).statusCode()); }
+            } finally { assertEquals(204,send(block,"DELETE",null,token).statusCode()); }
+            assertEquals(404,send(block,"DELETE",null,token).statusCode());
+        } finally {
+            assertEquals(204,send("/api/habitaciones/" + room,"DELETE",null,token).statusCode());
+            assertEquals(204,send("/api/pisos/" + floor,"DELETE",null,token).statusCode());
+        }
+    }
+
+    @Test void dateQueryExcludesOnlyRoomsWithMatchingBlocks() throws Exception {
+        String token = login(); long floor = piso(token);
+        long first = idOf(send("/api/habitaciones","POST",room(floor,9192),token));
+        long second = idOf(send("/api/habitaciones","POST",room(floor,9193),token));
+        var created = send("/api/bloqueos","POST",bloqueo(first,"2027-01-21","2027-01-22"),token);
+        assertEquals(201,created.statusCode());
+        long block = idOf(created);
+        try {
+            var result = send("/api/bloqueos/consulta?inicio=2027-01-20&fin=2027-01-23","GET",null,null);
+            assertEquals(200,result.statusCode(),result.body());
+            String noBlocks = result.body().split("\"habitacionesSinBloqueos\":")[1].split("\"bloqueosCoincidentes\":")[0];
+            assertFalse(noBlocks.contains("\"numero\":9192"),result.body());
+            assertTrue(noBlocks.contains("\"numero\":9193"),result.body());
+            assertTrue(result.body().contains("Reparación del baño"));
+            var after = send("/api/bloqueos/consulta?inicio=2027-01-23&fin=2027-01-23","GET",null,null);
+            assertTrue(after.body().contains("\"bloqueosCoincidentes\":[]"),after.body());
+            assertEquals(400,send("/api/bloqueos/consulta?inicio=2027-01-23&fin=2027-01-20","GET",null,null).statusCode());
+            assertEquals(400,send("/api/bloqueos/consulta?inicio=incorrecta&fin=2027-01-20","GET",null,null).statusCode());
+            assertEquals(400,send("/api/bloqueos/consulta?inicio=2027-01-20","GET",null,null).statusCode());
+            assertEquals(200,send("/api/bloqueos/" + block,"PUT",bloqueo(second,"2027-01-21","2027-01-22"),token).statusCode());
+        } finally {
+            send("/api/bloqueos/" + block,"DELETE",null,token);
+            send("/api/habitaciones/" + first,"DELETE",null,token);
+            send("/api/habitaciones/" + second,"DELETE",null,token);
+            send("/api/pisos/" + floor,"DELETE",null,token);
+        }
+    }
+
+    @Test void simultaneousOverlappingBlocksOnlySaveOne() throws Exception {
+        String token = login(); long floor = piso(token);
+        long room = idOf(send("/api/habitaciones","POST",room(floor,9194),token));
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        var gate = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.Callable<HttpResponse<String>> task = () -> {
+            gate.await(); return send("/api/bloqueos","POST",bloqueo(room,"2027-03-01","2027-03-03"),token);
+        };
+        var first = pool.submit(task); var second = pool.submit(task); gate.countDown();
+        try {
+            var a = first.get(20,java.util.concurrent.TimeUnit.SECONDS);
+            var b = second.get(20,java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(java.util.Set.of(201,409),java.util.Set.of(a.statusCode(),b.statusCode()));
+            var created = a.statusCode() == 201 ? a : b;
+            assertEquals(204,send("/api/bloqueos/" + idOf(created),"DELETE",null,token).statusCode());
+        } finally {
+            pool.shutdownNow(); send("/api/habitaciones/" + room,"DELETE",null,token);
+            send("/api/pisos/" + floor,"DELETE",null,token);
+        }
+    }
+
 }

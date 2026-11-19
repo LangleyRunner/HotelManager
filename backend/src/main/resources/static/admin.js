@@ -1,7 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const API = '/api/habitaciones';
-let habitaciones = [], pisos = [], csrfToken = null, csrfHeader = 'X-CSRF-TOKEN';
+let habitaciones = [], pisos = [], bloqueos = [], csrfToken = null, csrfHeader = 'X-CSRF-TOKEN';
 
 function mensaje(texto, error = false) {
   $('mensaje').textContent = texto;
@@ -73,8 +73,9 @@ function renderHabitaciones() {
   if (!habitaciones.length) vacio(tabla, 8, 'No hay habitaciones registradas.');
 }
 async function cargar() {
-  const datos = await Promise.all([solicitud('/api/pisos'), solicitud(API)]);
-  pisos = datos[0]; habitaciones = datos[1]; renderPisos(); renderHabitaciones();
+  const datos = await Promise.all([solicitud('/api/pisos'), solicitud(API), solicitud('/api/bloqueos')]);
+  pisos = datos[0]; habitaciones = datos[1]; bloqueos = datos[2]; renderPisos(); renderHabitaciones(); renderBloqueos();
+  $('resultado-bloqueos').replaceChildren();
 }
 function limpiar() {
   $('formulario').reset(); $('id').value = ''; $('save-room').textContent = 'Guardar habitación';
@@ -154,4 +155,68 @@ async function iniciar() {
     await cargar();
   } catch(e) { mensaje(e.message,true); }
 }
+
+function renderBloqueos() {
+  const seleccionado = $('bloqueo-habitacion').value;
+  $('bloqueo-habitacion').replaceChildren(opcion(habitaciones.length ? 'Selecciona la habitación' : 'No hay habitaciones registradas', ''));
+  habitaciones.forEach(h => $('bloqueo-habitacion').append(opcion('Habitación ' + h.numero + ' · ' + (h.piso?.nombre || 'Sin piso'), String(h.id))));
+  if (habitaciones.some(h => String(h.id) === seleccionado)) $('bloqueo-habitacion').value = seleccionado;
+  $('save-block').disabled = !habitaciones.length;
+  $('bloqueo-help').hidden = habitaciones.length > 0;
+  const tabla = $('tabla-bloqueos'); tabla.replaceChildren();
+  bloqueos.forEach(b => {
+    const tr = document.createElement('tr');
+    [b.habitacion.numero, b.fechaInicio, b.fechaFin, b.motivo].forEach(v => celda(tr, v));
+    acciones(tr, () => editarBloqueo(b), () => eliminarBloqueo(b)); tabla.append(tr);
+  });
+  if (!bloqueos.length) vacio(tabla, 5, 'No hay bloqueos registrados.');
+}
+function limpiarBloqueo() {
+  $('form-bloqueo').reset(); $('bloqueo-id').value = ''; $('save-block').textContent = 'Guardar bloqueo';
+}
+function editarBloqueo(b) {
+  $('bloqueo-id').value = b.id; $('bloqueo-habitacion').value = String(b.habitacion.id);
+  $('bloqueo-inicio').value = b.fechaInicio; $('bloqueo-fin').value = b.fechaFin;
+  $('bloqueo-motivo').value = b.motivo; $('save-block').textContent = 'Guardar cambios';
+  $('bloqueos').scrollIntoView({behavior:'smooth'});
+}
+async function eliminarBloqueo(b) {
+  if (!confirm('¿Eliminar el bloqueo de la habitación ' + b.habitacion.numero + '?')) return;
+  try {
+    await solicitud('/api/bloqueos/' + b.id, 'DELETE');
+    if ($('bloqueo-id').value === String(b.id)) limpiarBloqueo();
+    await cargar(); mensaje('Bloqueo eliminado.');
+  } catch(e) { mensaje(e.message, true); }
+}
+$('form-bloqueo').addEventListener('submit', async e => {
+  e.preventDefault(); $('save-block').disabled = true;
+  const id = $('bloqueo-id').value;
+  try {
+    await solicitud('/api/bloqueos' + (id ? '/' + id : ''), id ? 'PUT' : 'POST', {
+      habitacionId:Number($('bloqueo-habitacion').value), fechaInicio:$('bloqueo-inicio').value,
+      fechaFin:$('bloqueo-fin').value, motivo:$('bloqueo-motivo').value
+    });
+    limpiarBloqueo(); await cargar(); mensaje(id ? 'Bloqueo actualizado.' : 'Bloqueo creado.');
+  } catch(e) { mensaje(e.message, true); }
+  finally { $('save-block').disabled = !habitaciones.length; }
+});
+$('cancel-block').addEventListener('click', limpiarBloqueo);
+$('form-consulta').addEventListener('submit', async e => {
+  e.preventDefault(); $('consultar-bloqueos').disabled = true;
+  $('resultado-bloqueos').replaceChildren();
+  try {
+    const params = new URLSearchParams({inicio:$('consulta-inicio').value, fin:$('consulta-fin').value});
+    const resultado = await solicitud('/api/bloqueos/consulta?' + params);
+    const contenedor = $('resultado-bloqueos');
+    const resumen = document.createElement('p');
+    resumen.textContent = 'Habitaciones sin bloqueos en el periodo: ' + (resultado.habitacionesSinBloqueos.map(h => h.numero).join(', ') || 'Ninguna') + '.';
+    contenedor.append(resumen);
+    resultado.bloqueosCoincidentes.forEach(b => {
+      const p = document.createElement('p');
+      p.textContent = 'Habitación ' + b.habitacion.numero + ': bloqueada del ' + b.fechaInicio + ' al ' + b.fechaFin + ' · ' + b.motivo;
+      contenedor.append(p);
+    });
+  } catch(e) { mensaje(e.message, true); }
+  finally { $('consultar-bloqueos').disabled = false; }
+});
 iniciar();

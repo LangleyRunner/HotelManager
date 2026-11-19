@@ -71,14 +71,16 @@ ADMIN_PASSWORD crea el administrador si todavía no existe. No cambia la contras
 Habitaciones registradas anteriormente
 Los registros anteriores se conservan. Si una habitación no tiene capacidad, piso o estado operativo, aparece como pendiente de configurar. Estos datos se completan desde Editar.
 Pruebas realizadas
-Se ejecutaron 7 pruebas de integración sin fallos. Se revisaron el login, los permisos, el CRUD, las validaciones y la relación entre pisos y habitaciones.
+La suite de integración cubre el acceso, los catálogos y los bloqueos por fechas. Se revisaron el login, los permisos, el CRUD, las validaciones y la relación entre pisos y habitaciones.
 
 También se comprobó que los datos permanecen en PostgreSQL después de reiniciar el backend, conservando la habitación 101.
 
 Para repetir la verificación, usa un puerto libre:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-HotelManager.ps1 -Verify -Port 8081
 Estado de la entrega
-La administración funciona localmente. Están preparados el Dockerfile y la configuración de Render, pero la publicación todavía está pendiente.
+Aplicación publicada: https://hotelmanager-rnt3.onrender.com/
+
+Los cambios nuevos deben subirse a GitHub y desplegarse en Render para aparecer en esa dirección.
 
 ## Autor
 
@@ -87,3 +89,23 @@ La administración funciona localmente. Están preparados el Dockerfile y la con
 ## Licencia
 
 El proyecto todavía no tiene una licencia definida.
+
+## Bloqueos de habitaciones
+
+La tabla `bloqueos_habitacion` se relaciona con `habitaciones` mediante `habitacion_id`. Guarda fecha inicial, fecha final y motivo. Desde la administración se pueden crear, consultar, editar y eliminar bloqueos, escogiendo la habitación en un desplegable.
+
+Las dos fechas están incluidas. Un bloqueo del 20 al 22 termina al finalizar el día 22; otro bloqueo puede empezar el 23. Se permiten bloqueos de un solo día y se conservan los anteriores para consultar el historial.
+
+El backend rechaza fechas invertidas, datos incompletos, habitaciones inexistentes y periodos superpuestos de una misma habitación. Al modificar un bloqueo se excluye su propio registro de la comparación. Las operaciones bloquean la fila de la habitación dentro de la transacción para evitar que dos peticiones simultáneas creen bloqueos que se crucen. No se puede eliminar una habitación mientras tenga bloqueos registrados.
+
+La consulta por fechas compara el periodo solicitado con los bloqueos y muestra las habitaciones sin cruces. Esta es una restricción que utilizará el core; todavía no calcula reservas ni asigna grupos automáticamente. Que una habitación no tenga bloqueos no significa que tenga disponibilidad confirmada.
+
+API para administradores:
+
+- `GET /api/bloqueos`: listar.
+- `POST /api/bloqueos`: crear con `habitacionId`, `fechaInicio`, `fechaFin` y `motivo`.
+- `PUT /api/bloqueos/{id}`: editar.
+- `DELETE /api/bloqueos/{id}`: eliminar.
+- `GET /api/bloqueos/consulta?inicio=2027-01-20&fin=2027-01-23`: comparar fechas.
+
+Al iniciar la nueva versión, Hibernate incorpora la tabla con `ddl-auto=update`; no se borran las habitaciones existentes.

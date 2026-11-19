@@ -14,10 +14,12 @@ import java.util.List;
 public class HabitacionService {
     private final HabitacionRepository repository;
     private final PisoService pisos;
+    private final com.hotelmanager.backend.repository.BloqueoHabitacionRepository bloqueos;
 
-    public HabitacionService(HabitacionRepository repository, PisoService pisos) {
+    public HabitacionService(HabitacionRepository repository, PisoService pisos, com.hotelmanager.backend.repository.BloqueoHabitacionRepository bloqueos) {
         this.repository = repository;
         this.pisos = pisos;
+        this.bloqueos = bloqueos;
     }
 
     @Transactional(readOnly = true)
@@ -53,7 +55,13 @@ public class HabitacionService {
     }
 
     public void eliminar(Long id) {
-        repository.delete(buscarPorId(id));
+        Habitacion habitacion = repository.buscarParaActualizar(id).orElseThrow(() ->
+            new ResponseStatusException(HttpStatus.NOT_FOUND, "Habitación no encontrada"));
+        if (bloqueos.existsByHabitacionId(id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "No puedes eliminar una habitación con bloqueos registrados. Elimina o reasigna sus bloqueos primero.");
+        }
+        repository.delete(habitacion);
         repository.flush();
     }
 }
