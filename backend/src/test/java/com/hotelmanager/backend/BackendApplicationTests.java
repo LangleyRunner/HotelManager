@@ -33,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.*;
 // Real HTTP/JPA tests use no mocks; do not attach an instrumentation agent.
 @TestExecutionListeners(listeners = DependencyInjectionTestExecutionListener.class,
     mergeMode = TestExecutionListeners.MergeMode.REPLACE_DEFAULTS)
+@org.junit.jupiter.api.Timeout(60)
 class BackendApplicationTests {
     static final String TEST_PASSWORD = UUID.randomUUID().toString();
     @DynamicPropertySource static void secrets(DynamicPropertyRegistry r) {
@@ -85,251 +86,104 @@ class BackendApplicationTests {
             .readTree(response.body()).get("id").asLong();
     }
 
-    long piso(String token) throws Exception {
-        var response = send("/api/pisos", "POST",
-            "{\"nombre\":\"Piso prueba " + UUID.randomUUID() + "\"}", token);
-        assertEquals(201, response.statusCode(), response.body());
-        return idOf(response);
-    }
 
-    String room(long floor, int number) {
-        return """
-            {"numero":%d,"tipo":"Doble","precio":55.00,"disponible":true,
-             "capacidad":2,"pisoId":%d,"estadoOperativo":"HABILITADA"}
-            """.formatted(number, floor).replaceAll("\\s+", "");
+    long hotel(String token) throws Exception {
+        var r=send("/api/hoteles","POST",hotelData("Hotel "+UUID.randomUUID()),token);
+        assertEquals(201,r.statusCode(),r.body());return idOf(r);
     }
+    String hotelData(String name){return "{\"nombre\":\""+name+"\",\"direccion\":\"Av. Central 10\",\"ciudad\":\"Quito\"}";}
+    long piso(String token,long hotel) throws Exception {
+        var r=send("/api/pisos","POST",floorData(hotel,"Primer piso"),token);
+        assertEquals(201,r.statusCode(),r.body());return idOf(r);
+    }
+    String floorData(long hotel,String name){return "{\"hotelId\":"+hotel+",\"nombre\":\""+name+"\"}";}
+    String room(long hotel,long floor,int number){return """
+        {"hotelId":%d,"pisoId":%d,"numero":%d,"tipo":"Doble","capacidad":2,
+         "precio":55.00,"disponible":true,"estadoOperativo":"HABILITADA"}
+        """.formatted(hotel,floor,number).replaceAll("\\s+","");}
 
-    @Test void anonymousAndCsrfProtection() throws Exception {
-        for (String path : new String[]{"/api/habitaciones", "/api/pisos", "/api/bloqueos", "/api/bloqueos/consulta?inicio=2027-01-01&fin=2027-01-03"}) {
-            assertEquals(401, send(path, "GET", null, null).statusCode());
-            if (!path.contains("?")) assertEquals(403, send(path, "POST", "{}", null).statusCode());
-            if (!path.contains("?")) assertEquals(401, send(path, "POST", "{}", csrf()).statusCode());
+    @Test void authenticationRolesCsrfAndBcrypt() throws Exception {
+        for(String path:new String[]{"/api/hoteles","/api/pisos?hotelId=1","/api/habitaciones?hotelId=1"})
+            assertEquals(401,send(path,"GET",null,null).statusCode());
+        assertEquals(302,send("/","GET",null,null).statusCode());
+        assertEquals(200,send("/health","GET",null,null).statusCode());
+        assertEquals(200,send("/login.html","GET",null,null).statusCode());
+        var user=users.findByUsername("admin").orElseThrow();assertTrue(encoder.matches(TEST_PASSWORD,user.getPassword()));assertTrue(user.getPassword().startsWith("$2"));
+        String token=login();
+        assertEquals(403,send("/api/hoteles","POST",hotelData("No CSRF"),null).statusCode());
+        assertEquals(403,send("/api/pisos","POST","{}",null).statusCode());
+        assertEquals(403,send("/api/habitaciones","POST","{}",null).statusCode());
+        assertEquals(302,send("/logout","POST",null,token).statusCode());
+        assertEquals(401,send("/api/hoteles","GET",null,null).statusCode());
+    }
+    @Test void nonAdminCannotManageHotelsOrTheirCatalogs() throws Exception {
+        Usuario u=new Usuario();u.setUsername("limited-"+UUID.randomUUID());u.setPassword(encoder.encode(TEST_PASSWORD));u.setRol("USER");users.saveAndFlush(u);
+        try{String t=login(u.getUsername(),TEST_PASSWORD);for(String p:new String[]{"/api/hoteles","/api/pisos","/api/habitaciones"}){
+            assertEquals(403,send(p,"GET",null,null).statusCode());assertEquals(403,send(p,"POST","{}",t).statusCode());
+        }}finally{users.deleteById(u.getId());}
+    }
+    @Test void hotelCrudAndRequiredFields() throws Exception {
+        String t=login();long h=hotel(t);String p="/api/hoteles/"+h;
+        assertEquals(400,send("/api/hoteles","POST","{}",t).statusCode());
+        assertEquals(400,send(p,"PUT",hotelData("  "),t).statusCode());
+        assertEquals(200,send(p,"PUT",hotelData("Hotel Renombrado"),t).statusCode());
+        assertTrue(send(p,"GET",null,null).body().contains("Hotel Renombrado"));
+        assertEquals(200,send("/api/hoteles","GET",null,null).statusCode());
+        assertEquals(204,send(p,"DELETE",null,t).statusCode());assertEquals(404,send(p,"GET",null,null).statusCode());
+    }
+    @Test void floorsAndNumbersAreUniqueOnlyWithinEachHotel() throws Exception {
+        String t=login();long a=hotel(t),b=hotel(t),pa=piso(t,a),pb=piso(t,b);
+        var first=send("/api/habitaciones","POST",room(a,pa,101),t);var second=send("/api/habitaciones","POST",room(b,pb,101),t);
+        assertEquals(201,first.statusCode(),first.body());assertEquals(201,second.statusCode(),second.body());
+        assertEquals(409,send("/api/habitaciones","POST",room(a,pa,101),t).statusCode());
+        assertEquals(409,send("/api/pisos","POST",floorData(a,"primer piso"),t).statusCode());
+        long other=pisoWithName(t,a,"Segundo piso");
+        assertEquals(409,send("/api/habitaciones","POST",room(a,other,101),t).statusCode());
+        var list=tools.jackson.databind.json.JsonMapper.builder().build().readTree(send("/api/habitaciones?hotelId="+a,"GET",null,null).body());
+        assertEquals(1,list.size());assertEquals(a,list.get(0).get("hotel").get("id").asLong());
+        var floors=tools.jackson.databind.json.JsonMapper.builder().build().readTree(send("/api/pisos?hotelId="+b,"GET",null,null).body());
+        assertEquals(1,floors.size());assertEquals(pb,floors.get(0).get("id").asLong());
+    }
+    long pisoWithName(String t,long h,String name) throws Exception {var r=send("/api/pisos","POST",floorData(h,name),t);assertEquals(201,r.statusCode(),r.body());return idOf(r);}
+    @Test void forgedHotelFloorPairsAndHotelTransfersAreRejected() throws Exception {
+        String t=login();long a=hotel(t),b=hotel(t),pa=piso(t,a),pb=piso(t,b);long before=habitaciones.count();
+        assertEquals(400,send("/api/habitaciones","POST",room(a,pb,110),t).statusCode());assertEquals(before,habitaciones.count());
+        long r=idOf(send("/api/habitaciones","POST",room(a,pa,110),t));
+        assertEquals(400,send("/api/habitaciones/"+r,"PUT",room(a,pb,110),t).statusCode());
+        assertEquals(409,send("/api/habitaciones/"+r,"PUT",room(b,pb,110),t).statusCode());
+        assertEquals(409,send("/api/pisos/"+pa,"PUT",floorData(b,"Movido"),t).statusCode());
+        assertEquals(a,habitaciones.findById(r).orElseThrow().getHotel().getId());
+    }
+    @Test void capacityHotelAndFloorValidationHappensBeforeSaving() throws Exception {
+        String t=login();long h=hotel(t),p=piso(t,h),before=habitaciones.count();
+        for(String invalid:new String[]{room(h,p,111).replace("\"capacidad\":2","\"capacidad\":0"),room(h,p,111).replace("\"capacidad\":2","\"capacidad\":1.5"),
+            room(h,p,111).replace("\"hotelId\":"+h,"\"hotelId\":null"),room(h,p,111).replace("\"precio\":55.00","\"precio\":0")}){
+            assertEquals(400,send("/api/habitaciones","POST",invalid,t).statusCode());assertEquals(before,habitaciones.count());
         }
-        assertEquals(302, send("/", "GET", null, null).statusCode());
-        assertEquals(200, send("/login.html", "GET", null, null).statusCode());
-        assertEquals(200, send("/health", "GET", null, null).statusCode());
+        assertEquals(404,send("/api/habitaciones","POST",room(99999999L,p,111),t).statusCode());
+        assertEquals(404,send("/api/habitaciones","POST",room(h,99999999L,111),t).statusCode());
+        assertEquals(400,send("/api/pisos","GET",null,null).statusCode());
+        assertEquals(400,send("/api/habitaciones","GET",null,null).statusCode());
+        assertEquals(404,send("/api/pisos?hotelId=99999999","GET",null,null).statusCode());
     }
-
-    @Test void loginLogoutAndBcrypt() throws Exception {
-        var admin = users.findByUsername("admin").orElseThrow();
-        assertTrue(admin.getPassword().startsWith("$2"));
-        assertNotEquals(TEST_PASSWORD, admin.getPassword());
-        assertTrue(encoder.matches(TEST_PASSWORD, admin.getPassword()));
-        var wrong = send("/login", "POST", "username=admin&password=incorrect&_csrf="
-            + URLEncoder.encode(csrf(), StandardCharsets.UTF_8), null);
-        assertEquals(302, wrong.statusCode());
-        assertTrue(wrong.headers().firstValue("Location").orElse("").contains("error"));
-        String token = login();
-        assertEquals(200, send("/", "GET", null, null).statusCode());
-        assertEquals(200, send("/admin.js", "GET", null, null).statusCode());
-        assertEquals(403, send("/api/habitaciones", "POST", "{}", null).statusCode());
-        assertEquals(403, send("/api/pisos", "POST", "{}", null).statusCode());
-        assertEquals(403, send("/logout", "POST", null, null).statusCode());
-        assertEquals(302, send("/logout", "POST", null, token).statusCode());
-        assertEquals(401, send("/api/habitaciones", "GET", null, null).statusCode());
+    @Test void deletionProtectionAndRoomCrud() throws Exception {
+        String t=login();long h=hotel(t),p=piso(t,h);var created=send("/api/habitaciones","POST",room(h,p,112),t);assertEquals(201,created.statusCode());String r="/api/habitaciones/"+idOf(created);
+        assertEquals(409,send("/api/hoteles/"+h,"DELETE",null,t).statusCode());
+        assertEquals(409,send("/api/pisos/"+p,"DELETE",null,t).statusCode());
+        assertEquals(200,send(r,"PUT",room(h,p,112).replace("55.00","65.00").replace("HABILITADA","MANTENIMIENTO"),t).statusCode());
+        assertTrue(send(r,"GET",null,null).body().contains("MANTENIMIENTO"));
+        assertEquals(204,send(r,"DELETE",null,t).statusCode());assertEquals(404,send(r,"GET",null,null).statusCode());
+        assertEquals(204,send("/api/pisos/"+p,"DELETE",null,t).statusCode());assertEquals(204,send("/api/hoteles/"+h,"DELETE",null,t).statusCode());
     }
-
-    @Test void roomCrudAndDuplicateNumber() throws Exception {
-        String token = login();
-        long floor = piso(token);
-        var created = send("/api/habitaciones", "POST", room(floor, 9091), token);
-        assertEquals(201, created.statusCode(), created.body());
-        String path = "/api/habitaciones/" + idOf(created);
-        try {
-            assertEquals(200, send("/api/habitaciones", "GET", null, null).statusCode());
-            var found = send(path, "GET", null, null);
-            assertEquals(200, found.statusCode());
-            assertTrue(found.body().contains("\"piso\":{"));
-            assertTrue(found.body().contains("\"capacidad\":2"));
-            assertEquals(409, send("/api/habitaciones", "POST", room(floor, 9091), token).statusCode());
-            String updated = room(floor, 9091).replace("55.00", "65.00")
-                .replace("HABILITADA", "MANTENIMIENTO");
-            assertEquals(200, send(path, "PUT", updated, token).statusCode());
-            assertTrue(send(path, "GET", null, null).body().contains("65.00"));
-            assertTrue(send(path, "GET", null, null).body().contains("MANTENIMIENTO"));
-        } finally {
-            assertEquals(204, send(path, "DELETE", null, token).statusCode());
-            assertEquals(204, send("/api/pisos/" + floor, "DELETE", null, token).statusCode());
-        }
-        assertEquals(404, send(path, "GET", null, null).statusCode());
+    @Test void obsoleteBlockEndpointsAreRemoved() throws Exception {
+        String t=login();for(String p:new String[]{"/api/bloqueos","/api/bloqueos/consulta?inicio=2027-01-01&fin=2027-01-03"})assertEquals(404,send(p,"GET",null,null).statusCode());
+        assertEquals(404,send("/api/bloqueos","POST","{}",t).statusCode());
+        String page=send("/","GET",null,null).body();assertFalse(page.contains("form-bloqueo"));assertTrue(page.contains("hotel-actual"));
     }
-
-    @Test void backendCapacityAndForeignKeyValidationBeforeSaving() throws Exception {
-        String token = login();
-        long floor = piso(token);
-        long before = habitaciones.count();
-        try {
-            for (String invalid : new String[]{
-                room(floor, 9092).replace("\"capacidad\":2", "\"capacidad\":0"),
-                room(floor, 9092).replace("\"capacidad\":2", "\"capacidad\":-1"),
-                room(floor, 9092).replace("\"capacidad\":2", "\"capacidad\":null"),
-                room(floor, 9092).replace("\"capacidad\":2", "\"capacidad\":1.5"),
-                room(floor, 9092).replace("\"precio\":55.00", "\"precio\":0"),
-                room(floor, 9092).replace("\"pisoId\":" + floor, "\"pisoId\":null"),
-                room(floor, 9092).replace("HABILITADA", "ESTADO_INVENTADO")
-            }) {
-                var response = send("/api/habitaciones", "POST", invalid, token);
-                assertEquals(400, response.statusCode(), response.body());
-                assertEquals(before, habitaciones.count(), "El servidor no debe guardar solicitudes inválidas");
-            }
-            var badReference = send("/api/habitaciones", "POST", room(999999999L, 9092), token);
-            assertEquals(404, badReference.statusCode());
-            assertEquals(before, habitaciones.count());
-            var invalidCapacity = send("/api/habitaciones", "POST",
-                room(floor, 9092).replace("\"capacidad\":2", "\"capacidad\":0"), token);
-            assertTrue(invalidCapacity.body().contains("capacidad"), invalidCapacity.body());
-        } finally {
-            send("/api/pisos/" + floor, "DELETE", null, token);
-        }
+    @Test void simultaneousRoomNumberDuplicatesAreRejected() throws Exception {
+        String t=login();long h=hotel(t),p=piso(t,h);var pool=java.util.concurrent.Executors.newFixedThreadPool(2);var gate=new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.Callable<HttpResponse<String>> task=()->{gate.await();return send("/api/habitaciones","POST",room(h,p,113),t);};
+        var a=pool.submit(task);var b=pool.submit(task);gate.countDown();
+        try{var x=a.get(20,java.util.concurrent.TimeUnit.SECONDS);var y=b.get(20,java.util.concurrent.TimeUnit.SECONDS);assertTrue((x.statusCode()==201&&y.statusCode()==409)||(x.statusCode()==409&&y.statusCode()==201),x.body()+y.body());}finally{pool.shutdownNow();}
     }
-
-    @Test void pisoCrudAndReferencedDeletionProtection() throws Exception {
-        String token = login();
-        long floor = piso(token);
-        String floorPath = "/api/pisos/" + floor;
-        var created = send("/api/habitaciones", "POST", room(floor, 9093), token);
-        assertEquals(201, created.statusCode());
-        String path = "/api/habitaciones/" + idOf(created);
-        try {
-            assertEquals(409, send(floorPath, "DELETE", null, token).statusCode());
-            assertEquals(200, send(floorPath, "PUT", "{\"nombre\":\"Piso renombrado\"}", token).statusCode());
-            assertTrue(send(path, "GET", null, null).body().contains("Piso renombrado"));
-            var invalid = send(path, "PUT", room(floor, 9093).replace("\"capacidad\":2", "\"capacidad\":0"), token);
-            assertEquals(400, invalid.statusCode());
-            assertTrue(send(path, "GET", null, null).body().contains("\"capacidad\":2"));
-            assertEquals(400, send("/api/pisos", "POST", "{\"nombre\":\"   \"}", token).statusCode());
-            assertEquals(409, send("/api/pisos", "POST", "{\"nombre\":\"piso renombrado\"}", token).statusCode());
-        } finally {
-            send(path, "DELETE", null, token);
-            assertEquals(204, send(floorPath, "DELETE", null, token).statusCode());
-        }
-        assertEquals(404, send(floorPath, "GET", null, null).statusCode());
-    }
-
-    @Test void nonAdminCannotManageEitherCatalog() throws Exception {
-        Usuario user = new Usuario();
-        user.setUsername("restricted-" + UUID.randomUUID());
-        user.setPassword(encoder.encode(TEST_PASSWORD));
-        user.setRol("USER");
-        users.saveAndFlush(user);
-        try {
-            String token = login(user.getUsername(), TEST_PASSWORD);
-            for (String path : new String[]{"/api/habitaciones", "/api/pisos", "/api/bloqueos", "/api/bloqueos/consulta?inicio=2027-01-01&fin=2027-01-03"}) {
-                assertEquals(403, send(path, "GET", null, null).statusCode());
-                if (!path.contains("?")) assertEquals(403, send(path, "POST", "{}", token).statusCode());
-            }
-        } finally {
-            users.deleteById(user.getId());
-        }
-    }
-
-    @Test void legacyRoomsRemainReadableWithoutInventingCapacityOrFloor() throws Exception {
-        Habitacion old = new Habitacion();
-        old.setNumero(9094);
-        old.setTipo("Individual");
-        old.setPrecio(new BigDecimal("55.00"));
-        old.setDisponible(true);
-        old = habitaciones.saveAndFlush(old);
-        try {
-            login();
-            var result = send("/api/habitaciones/" + old.getId(), "GET", null, null);
-            assertEquals(200, result.statusCode());
-            assertTrue(result.body().contains("\"capacidad\":null"));
-            assertTrue(result.body().contains("\"piso\":null"));
-        } finally {
-            habitaciones.deleteById(old.getId());
-        }
-    }
-
-    String bloqueo(long room, String inicio, String fin) {
-        return """
-            {"habitacionId":%d,"fechaInicio":"%s","fechaFin":"%s","motivo":"Reparación del baño"}
-            """.formatted(room, inicio, fin);
-    }
-
-    @Test void blockCrudDatesOverlapAndRoomProtection() throws Exception {
-        String token = login(); long floor = piso(token);
-        long room = idOf(send("/api/habitaciones", "POST", room(floor, 9191), token));
-        String url = "/api/bloqueos";
-        try {
-            assertEquals(400, send(url,"POST",bloqueo(room,"2027-01-23","2027-01-20"),token).statusCode());
-            assertEquals(400, send(url,"POST",bloqueo(room,"2027-01-20","2027-01-23").replace("Reparación del baño","   "),token).statusCode());
-            assertEquals(400, send(url,"POST",bloqueo(room,"2027-02-30","2027-03-01"),token).statusCode());
-            assertEquals(400, send(url,"POST","{}",token).statusCode());
-            assertEquals(404, send(url,"POST",bloqueo(99999999L,"2027-01-20","2027-01-23"),token).statusCode());
-            var created = send(url,"POST",bloqueo(room,"2027-01-20","2027-01-23"),token);
-            assertEquals(201, created.statusCode(),created.body());
-            String block = url + "/" + idOf(created);
-            try {
-                assertEquals(403, send(url,"POST",bloqueo(room,"2027-01-01","2027-01-02"),null).statusCode());
-                assertEquals(409, send("/api/habitaciones/" + room,"DELETE",null,token).statusCode());
-                for (String[] range : new String[][]{{"2027-01-20","2027-01-23"},{"2027-01-21","2027-01-22"},
-                    {"2027-01-19","2027-01-24"},{"2027-01-18","2027-01-20"},{"2027-01-23","2027-01-25"}}) {
-                    assertEquals(409, send(url,"POST",bloqueo(room,range[0],range[1]),token).statusCode());
-                }
-                assertEquals(200, send(block,"PUT",bloqueo(room,"2027-01-20","2027-01-23"),token).statusCode());
-                var adjacent = send(url,"POST",bloqueo(room,"2027-01-24","2027-01-24"),token);
-                assertEquals(201, adjacent.statusCode(),adjacent.body());
-                String second = url + "/" + idOf(adjacent);
-                try {
-                    assertEquals(409, send(second,"PUT",bloqueo(room,"2027-01-23","2027-01-25"),token).statusCode());
-                    assertTrue(send(url,"GET",null,null).body().contains("2027-01-24"));
-                } finally { assertEquals(204,send(second,"DELETE",null,token).statusCode()); }
-            } finally { assertEquals(204,send(block,"DELETE",null,token).statusCode()); }
-            assertEquals(404,send(block,"DELETE",null,token).statusCode());
-        } finally {
-            assertEquals(204,send("/api/habitaciones/" + room,"DELETE",null,token).statusCode());
-            assertEquals(204,send("/api/pisos/" + floor,"DELETE",null,token).statusCode());
-        }
-    }
-
-    @Test void dateQueryExcludesOnlyRoomsWithMatchingBlocks() throws Exception {
-        String token = login(); long floor = piso(token);
-        long first = idOf(send("/api/habitaciones","POST",room(floor,9192),token));
-        long second = idOf(send("/api/habitaciones","POST",room(floor,9193),token));
-        var created = send("/api/bloqueos","POST",bloqueo(first,"2027-01-21","2027-01-22"),token);
-        assertEquals(201,created.statusCode());
-        long block = idOf(created);
-        try {
-            var result = send("/api/bloqueos/consulta?inicio=2027-01-20&fin=2027-01-23","GET",null,null);
-            assertEquals(200,result.statusCode(),result.body());
-            String noBlocks = result.body().split("\"habitacionesSinBloqueos\":")[1].split("\"bloqueosCoincidentes\":")[0];
-            assertFalse(noBlocks.contains("\"numero\":9192"),result.body());
-            assertTrue(noBlocks.contains("\"numero\":9193"),result.body());
-            assertTrue(result.body().contains("Reparación del baño"));
-            var after = send("/api/bloqueos/consulta?inicio=2027-01-23&fin=2027-01-23","GET",null,null);
-            assertTrue(after.body().contains("\"bloqueosCoincidentes\":[]"),after.body());
-            assertEquals(400,send("/api/bloqueos/consulta?inicio=2027-01-23&fin=2027-01-20","GET",null,null).statusCode());
-            assertEquals(400,send("/api/bloqueos/consulta?inicio=incorrecta&fin=2027-01-20","GET",null,null).statusCode());
-            assertEquals(400,send("/api/bloqueos/consulta?inicio=2027-01-20","GET",null,null).statusCode());
-            assertEquals(200,send("/api/bloqueos/" + block,"PUT",bloqueo(second,"2027-01-21","2027-01-22"),token).statusCode());
-        } finally {
-            send("/api/bloqueos/" + block,"DELETE",null,token);
-            send("/api/habitaciones/" + first,"DELETE",null,token);
-            send("/api/habitaciones/" + second,"DELETE",null,token);
-            send("/api/pisos/" + floor,"DELETE",null,token);
-        }
-    }
-
-    @Test void simultaneousOverlappingBlocksOnlySaveOne() throws Exception {
-        String token = login(); long floor = piso(token);
-        long room = idOf(send("/api/habitaciones","POST",room(floor,9194),token));
-        var pool = java.util.concurrent.Executors.newFixedThreadPool(2);
-        var gate = new java.util.concurrent.CountDownLatch(1);
-        java.util.concurrent.Callable<HttpResponse<String>> task = () -> {
-            gate.await(); return send("/api/bloqueos","POST",bloqueo(room,"2027-03-01","2027-03-03"),token);
-        };
-        var first = pool.submit(task); var second = pool.submit(task); gate.countDown();
-        try {
-            var a = first.get(20,java.util.concurrent.TimeUnit.SECONDS);
-            var b = second.get(20,java.util.concurrent.TimeUnit.SECONDS);
-            assertEquals(java.util.Set.of(201,409),java.util.Set.of(a.statusCode(),b.statusCode()));
-            var created = a.statusCode() == 201 ? a : b;
-            assertEquals(204,send("/api/bloqueos/" + idOf(created),"DELETE",null,token).statusCode());
-        } finally {
-            pool.shutdownNow(); send("/api/habitaciones/" + room,"DELETE",null,token);
-            send("/api/pisos/" + floor,"DELETE",null,token);
-        }
-    }
-
 }

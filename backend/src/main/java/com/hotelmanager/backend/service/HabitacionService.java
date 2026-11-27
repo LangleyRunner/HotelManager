@@ -1,67 +1,41 @@
 package com.hotelmanager.backend.service;
-
 import com.hotelmanager.backend.controller.HabitacionRequest;
-import com.hotelmanager.backend.model.Habitacion;
+import com.hotelmanager.backend.model.*;
 import com.hotelmanager.backend.repository.HabitacionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 import java.util.List;
-
-@Service
-@Transactional
+@Service @Transactional
 public class HabitacionService {
     private final HabitacionRepository repository;
     private final PisoService pisos;
-    private final com.hotelmanager.backend.repository.BloqueoHabitacionRepository bloqueos;
-
-    public HabitacionService(HabitacionRepository repository, PisoService pisos, com.hotelmanager.backend.repository.BloqueoHabitacionRepository bloqueos) {
-        this.repository = repository;
-        this.pisos = pisos;
-        this.bloqueos = bloqueos;
+    private final HotelService hoteles;
+    public HabitacionService(HabitacionRepository repository,PisoService pisos,HotelService hoteles){
+        this.repository=repository;this.pisos=pisos;this.hoteles=hoteles;
     }
-
-    @Transactional(readOnly = true)
-    public List<Habitacion> listar() { return repository.findAll(); }
-
-    @Transactional(readOnly = true)
-    public Habitacion buscarPorId(Long id) {
-        return repository.findById(id).orElseThrow(() ->
-            new ResponseStatusException(HttpStatus.NOT_FOUND, "Habitación no encontrada"));
+    @Transactional(readOnly=true) public List<Habitacion> listar(Long hotelId){hoteles.buscar(hotelId);return repository.findByHotelIdOrderByNumeroAsc(hotelId);}
+    @Transactional(readOnly=true) public Habitacion buscarPorId(Long id){return repository.findById(id).orElseThrow(() ->
+        new ResponseStatusException(HttpStatus.NOT_FOUND,"Habitación no encontrada"));}
+    public Habitacion crear(HabitacionRequest d){return guardar(new Habitacion(),d);}
+    public Habitacion actualizar(Long id,HabitacionRequest d){
+        Habitacion h=buscarPorId(id);
+        if(!h.getHotel().getId().equals(d.hotelId())) throw new ResponseStatusException(HttpStatus.CONFLICT,
+            "No se puede trasladar la habitación a otro hotel desde este formulario");
+        return guardar(h,d);
     }
-
-    public Habitacion crear(HabitacionRequest datos) {
-        Habitacion habitacion = new Habitacion();
-        aplicar(habitacion, datos);
-        return repository.saveAndFlush(habitacion);
+    private Habitacion guardar(Habitacion h,HabitacionRequest d){
+        Hotel hotel=hoteles.bloquear(d.hotelId());Piso piso=pisos.buscar(d.pisoId());
+        if(!piso.getHotel().getId().equals(hotel.getId())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+            "El piso seleccionado no pertenece al hotel elegido");
+        if(repository.existsByHotelIdAndNumeroAndIdNot(hotel.getId(),d.numero(),h.getId()==null?-1L:h.getId()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"Ya existe esa habitación en este hotel");
+        h.setHotel(hotel);h.setPiso(piso);h.setNumero(d.numero());h.setTipo(d.tipo().strip());
+        h.setPrecio(d.precio());h.setDisponible(d.disponible());h.setCapacidad(d.capacidad());h.setEstadoOperativo(d.estadoOperativo());
+        return repository.saveAndFlush(h);
     }
-
-    public Habitacion actualizar(Long id, HabitacionRequest datos) {
-        Habitacion habitacion = buscarPorId(id);
-        aplicar(habitacion, datos);
-        return repository.saveAndFlush(habitacion);
-    }
-
-    private void aplicar(Habitacion habitacion, HabitacionRequest datos) {
-        habitacion.setNumero(datos.numero());
-        habitacion.setTipo(datos.tipo().strip());
-        habitacion.setPrecio(datos.precio());
-        habitacion.setDisponible(datos.disponible());
-        habitacion.setCapacidad(datos.capacidad());
-        // Resolve the reference on the server: never persist a client-supplied Piso entity.
-        habitacion.setPiso(pisos.buscar(datos.pisoId()));
-        habitacion.setEstadoOperativo(datos.estadoOperativo());
-    }
-
-    public void eliminar(Long id) {
-        Habitacion habitacion = repository.buscarParaActualizar(id).orElseThrow(() ->
-            new ResponseStatusException(HttpStatus.NOT_FOUND, "Habitación no encontrada"));
-        if (bloqueos.existsByHabitacionId(id)) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                "No puedes eliminar una habitación con bloqueos registrados. Elimina o reasigna sus bloqueos primero.");
-        }
-        repository.delete(habitacion);
-        repository.flush();
+    public void eliminar(Long id){
+        Habitacion h=buscarPorId(id);hoteles.bloquear(h.getHotel().getId());repository.delete(h);repository.flush();
     }
 }

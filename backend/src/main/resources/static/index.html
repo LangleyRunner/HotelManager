@@ -1,67 +1,23 @@
 <!DOCTYPE html>
-<html lang="es">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HotelManager | Administración</title>
-<link rel="stylesheet" href="/admin.css">
-<script src="/admin.js" defer></script>
-</head>
-<body>
-<header><div><p class="eyebrow">HOTELMANAGER</p><h1>Administración del hotel</h1><p>Datos que alimentan la asignación de habitaciones</p></div><button class="secondary" id="logout">Cerrar sesión</button></header>
-<main>
-<nav aria-label="Secciones"><a href="#habitaciones">Habitaciones</a><a href="#pisos">Pisos</a><a href="#bloqueos">Bloqueos por fechas</a></nav>
-<section class="stats" aria-label="Indicadores">
-<div class="card"><span>Habitaciones</span><strong id="total">—</strong></div>
-<div class="card"><span>Plazas configuradas</span><strong id="plazas">—</strong></div>
-<div class="card"><span>En mantenimiento</span><strong id="mantenimiento">—</strong></div>
-<div class="card"><span>Pendientes de configurar</span><strong id="pendientes">—</strong></div>
-</section>
+<html lang="es"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HotelManager | Administración</title><link rel="stylesheet" href="/admin.css"><script src="/admin.js" defer></script></head>
+<body><header><div><p class="eyebrow">HOTELMANAGER</p><h1>Administración de hoteles</h1><p>Hoteles, pisos y habitaciones</p></div><button class="secondary" id="logout">Cerrar sesión</button></header>
+<main><nav aria-label="Secciones"><a href="#hoteles">Hoteles</a><a href="#pisos">Pisos</a><a href="#habitaciones">Habitaciones</a></nav>
 <div id="mensaje" role="status" aria-live="polite"></div>
-<section class="card" id="habitaciones">
-<div class="section-title"><div><p class="eyebrow">CATÁLOGO</p><h2>Habitaciones</h2></div><button id="refresh" class="secondary" type="button">Actualizar datos</button></div>
-<p>La capacidad y el piso permiten preparar las combinaciones del core. La asignación automática y las reservas todavía no están implementadas.</p>
-<p id="legacy-note" class="notice" hidden>Hay habitaciones anteriores sin capacidad, piso o estado operativo. Completa sus datos reales desde Editar; no se han asignado valores inventados.</p>
-<form id="formulario">
-<input type="hidden" id="id">
-<div class="grid">
+<section class="card" aria-label="Hotel seleccionado"><div class="section-title"><label>Hotel que estás administrando<select id="hotel-actual"><option value="">Cargando hoteles…</option></select></label><button id="refresh" class="secondary" type="button">Actualizar datos</button></div><p id="hotel-contexto">Selecciona un hotel para consultar sus pisos y habitaciones.</p><p id="hotel-help" class="notice" hidden>Primero registra un hotel en el catálogo de abajo.</p></section>
+<section class="stats" aria-label="Indicadores del hotel seleccionado"><div class="card"><span>Habitaciones del hotel</span><strong id="total">0</strong></div><div class="card"><span>Plazas configuradas</span><strong id="plazas">0</strong></div><div class="card"><span>En mantenimiento</span><strong id="mantenimiento">0</strong></div><div class="card"><span>Pendientes de configurar</span><strong id="pendientes">0</strong></div></section>
+<section class="card" id="hoteles"><p class="eyebrow">CATÁLOGO</p><h2>Hoteles</h2><p>Registra los establecimientos que administras. El administrador puede consultar y gestionar todos los hoteles.</p>
+<form id="form-hotel"><input type="hidden" id="hotel-id"><div class="grid"><label>Nombre del hotel<input id="hotel-nombre" maxlength="100" required></label><label>Dirección<input id="hotel-direccion" maxlength="200" required></label><label>Ciudad<input id="hotel-ciudad" maxlength="100" required></label></div><div class="actions"><button id="save-hotel" type="submit">Guardar hotel</button><button id="cancel-hotel" type="button" class="secondary">Cancelar</button></div></form>
+<div class="table-wrap"><table><caption>Hoteles registrados</caption><thead><tr><th>Nombre</th><th>Dirección</th><th>Ciudad</th><th>Acciones</th></tr></thead><tbody id="tabla-hoteles"></tbody></table></div><p class="muted">No se puede eliminar un hotel con pisos o habitaciones registrados.</p></section>
+<section class="card" id="pisos"><p class="eyebrow">CATÁLOGO DEL HOTEL SELECCIONADO</p><h2>Pisos</h2><p>Puedes repetir nombres de pisos en hoteles distintos. El piso queda vinculado al hotel seleccionado.</p><form id="form-piso"><input id="piso-id" type="hidden"><div class="floor-form"><label>Nombre del piso<input id="piso-nombre" maxlength="60" required placeholder="Ejemplo: Primer piso"></label><button id="save-floor" type="submit">Guardar piso</button><button id="cancel-floor" type="button" class="secondary">Cancelar</button></div></form><div class="table-wrap"><table><caption>Pisos del hotel seleccionado</caption><thead><tr><th>Nombre</th><th>Acciones</th></tr></thead><tbody id="tabla-pisos"></tbody></table></div><p class="muted">Un piso con habitaciones no se puede eliminar ni trasladar a otro hotel.</p></section>
+<section class="card" id="habitaciones"><p class="eyebrow">CATÁLOGO DEL HOTEL SELECCIONADO</p><h2>Habitaciones</h2><p>El selector de pisos muestra solo los del hotel elegido. El número de habitación es único dentro de cada hotel.</p><p id="legacy-note" class="notice" hidden>Hay habitaciones anteriores con datos pendientes. Completa su capacidad, piso y estado operativo desde Editar.</p>
+<form id="formulario"><input type="hidden" id="id"><div class="grid">
 <label>Número<input id="numero" type="number" min="1" max="2147483647" step="1" required></label>
 <label>Tipo<select id="tipo" required><option value="">Selecciona el tipo</option><option>Individual</option><option>Doble</option><option>Suite</option></select></label>
-<label>Capacidad de huéspedes<input id="capacidad" type="number" min="1" max="2147483647" step="1" required><small>Entero mayor que cero. El servidor también lo valida.</small></label>
-<label>Piso<select id="piso" required><option value="">Cargando pisos…</option></select><small>Selecciona un registro del catálogo de pisos.</small></label>
+<label>Capacidad de huéspedes<input id="capacidad" type="number" min="1" max="2147483647" step="1" required><small>El servidor también exige un entero mayor que cero.</small></label>
+<label>Piso<select id="piso" required><option value="">Selecciona primero un hotel</option></select><small>Pisos pertenecientes al hotel seleccionado.</small></label>
 <label>Tarifa por noche (USD)<input id="precio" type="number" min="0.01" max="99999999.99" step="0.01" required></label>
 <label>Estado operativo<select id="estadoOperativo" required><option value="">Selecciona el estado</option><option value="HABILITADA">Habilitada</option><option value="MANTENIMIENTO">En mantenimiento</option></select></label>
-<label>Disponibilidad actual<select id="disponible" required><option value="true">Disponible</option><option value="false">Ocupada</option></select><small>Es un dato actual; la disponibilidad futura requerirá reservas por fechas.</small></label>
-</div>
-<div class="actions"><button id="save-room" type="submit">Guardar habitación</button><button id="cancel-room" type="button" class="secondary">Limpiar / cancelar</button></div>
-<p id="piso-help" class="notice" hidden>Primero registra un piso en el catálogo de abajo.</p>
-</form>
-<div class="table-wrap"><table><caption>Habitaciones registradas</caption><thead><tr><th>Número</th><th>Tipo</th><th>Capacidad</th><th>Piso</th><th>Tarifa</th><th>Operación</th><th>Disponibilidad actual</th><th>Acciones</th></tr></thead><tbody id="tabla"></tbody></table></div>
-</section>
-<section class="card" id="pisos">
-<p class="eyebrow">CATÁLOGO RELACIONADO</p><h2>Pisos</h2>
-<p>Registra nombres como “Planta baja” o “Primer piso”. Después aparecerán en el selector de las habitaciones.</p>
-<form id="form-piso"><input id="piso-id" type="hidden"><div class="floor-form"><label>Nombre del piso<input id="piso-nombre" maxlength="60" required placeholder="Ejemplo: Primer piso"></label><button id="save-floor" type="submit">Guardar piso</button><button id="cancel-floor" type="button" class="secondary">Cancelar</button></div></form>
-<div class="table-wrap"><table><caption>Pisos registrados</caption><thead><tr><th>Nombre</th><th>Acciones</th></tr></thead><tbody id="tabla-pisos"></tbody></table></div>
-<p class="muted">Un piso con habitaciones asignadas no se puede eliminar. Reasigna o elimina sus habitaciones antes.</p>
-</section>
-
-<section class="card" id="bloqueos">
-<p class="eyebrow">RESTRICCIONES DEL CORE</p><h2>Bloqueos de habitaciones</h2>
-<p>Programa mantenimiento, limpieza profunda o reparaciones. Ambas fechas están incluidas: la habitación vuelve a quedar libre del bloqueo al día siguiente de la fecha final.</p>
-<form id="form-bloqueo"><input type="hidden" id="bloqueo-id"><div class="grid">
-<label>Habitación<select id="bloqueo-habitacion" required><option value="">Cargando habitaciones…</option></select></label>
-<label>Fecha inicial<input id="bloqueo-inicio" type="date" required></label>
-<label>Fecha final<input id="bloqueo-fin" type="date" required></label>
-<label>Motivo<input id="bloqueo-motivo" maxlength="250" required placeholder="Ejemplo: Reparación del baño"></label>
-</div><div class="actions"><button id="save-block" type="submit">Guardar bloqueo</button><button id="cancel-block" type="button" class="secondary">Cancelar</button></div>
-<p id="bloqueo-help" class="notice" hidden>Primero registra una habitación.</p></form>
-<div class="table-wrap"><table><caption>Bloqueos registrados</caption><thead><tr><th>Habitación</th><th>Desde</th><th>Hasta (incluido)</th><th>Motivo</th><th>Acciones</th></tr></thead><tbody id="tabla-bloqueos"></tbody></table></div>
-<h3>Consultar bloqueos para unas fechas</h3>
-<p>Esta consulta excluye habitaciones con bloqueos coincidentes. No confirma disponibilidad por reservas ni realiza asignaciones automáticas. Revisa también el estado operativo y la disponibilidad actual.</p>
-<form id="form-consulta"><div class="grid"><label>Desde<input id="consulta-inicio" type="date" required></label><label>Hasta (incluido)<input id="consulta-fin" type="date" required></label></div><div class="actions"><button type="submit" id="consultar-bloqueos">Consultar fechas</button></div></form>
-<div id="resultado-bloqueos" role="status" aria-live="polite"></div>
-</section>
-</main>
-<footer>HotelManager · Administración MVC · Reservas y asignación de grupos: ampliación propuesta</footer>
-</body></html>
+<label>Disponibilidad actual<select id="disponible" required><option value="true">Disponible</option><option value="false">Ocupada</option></select></label>
+</div><div class="actions"><button id="save-room" type="submit">Guardar habitación</button><button id="cancel-room" type="button" class="secondary">Limpiar / cancelar</button></div><p id="piso-help" class="notice" hidden>Selecciona un hotel y registra un piso antes de crear habitaciones.</p></form>
+<div class="table-wrap"><table><caption>Habitaciones del hotel seleccionado</caption><thead><tr><th>Número</th><th>Tipo</th><th>Capacidad</th><th>Piso</th><th>Tarifa</th><th>Operación</th><th>Disponibilidad actual</th><th>Acciones</th></tr></thead><tbody id="tabla"></tbody></table></div></section>
+</main><footer>HotelManager · Administración MVC de varios hoteles · Reservas y asignación de grupos: ampliación propuesta</footer></body></html>

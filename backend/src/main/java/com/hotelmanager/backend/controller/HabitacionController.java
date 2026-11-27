@@ -1,4 +1,3 @@
-
 package com.hotelmanager.backend.controller;
 
 import jakarta.validation.Valid;
@@ -20,8 +19,8 @@ public class HabitacionController {
     }
 
     @GetMapping
-    public List<Habitacion> listar() {
-        return service.listar();
+    public List<Habitacion> listar(@RequestParam Long hotelId) {
+        return service.listar(hotelId);
     }
 
     @GetMapping("/{id}")

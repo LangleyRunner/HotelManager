@@ -22,3 +22,16 @@
 - Autenticación, rol ADMIN y CSRF cubren también los nuevos endpoints.
 - Prueba del DOM con jsdom y HTTP real contra servidor local con H2: selector de habitaciones, rechazo de fechas sin persistencia, creación, edición y consulta correctos.
 - No se ha probado esta ampliación contra PostgreSQL de Render todavía. La consulta comprueba bloqueos, no confirma reservas ni calcula asignaciones de grupos.
+## Varios hoteles — 26 de noviembre de 2026
+
+- Verificación final: 10 pruebas HTTP/JPA aprobadas, sin fallos ni errores, con H2 temporal en modo PostgreSQL. JAR compilado correctamente.
+- CRUD de hoteles, pisos y habitaciones; listados filtrados por hotel; validación de capacidad, tarifa, referencias y relación hotel/piso.
+- Habitación 101 y nombre de piso repetibles en hoteles distintos; duplicados dentro del mismo hotel rechazados. Prueba de dos solicitudes simultáneas: una creación y un conflicto.
+- Protección contra eliminar hoteles o pisos con datos relacionados, contra traslados accidentales entre hoteles y contra acceso sin ADMIN o sin CSRF.
+- Migración desde un esquema anterior con unicidad global: asignación a Hotel principal, conservación de habitación 101 y sus valores, habitación sin piso/capacidad preservada, reemplazo de restricciones y ejecución repetida sin duplicar hoteles.
+- Bloqueos retirados de la interfaz y la API. La tabla histórica y su FK se conservan; se verifica que su historial no se borre.
+- DOM con jsdom conectado a servidor HTTP real: creación de dos hoteles, selección dependiente de pisos, habitación 101 en cada hotel, rechazo de duplicados, edición aislada, indicadores y descarte de respuestas tardías al cambiar de hotel. Fixtures eliminados al terminar.
+- Sintaxis del lanzador PowerShell comprobada. El modo Verify se actualizó para catálogos por hotel y datos temporales.
+- No se ejecutó el modo Verify contra PostgreSQL local: Docker no estaba en ejecución. La migración en PostgreSQL público requiere comprobar el despliegue de esta versión.
+
+Los apartados anteriores describen versiones históricas; la función de bloqueos ya no está activa en esta versión.

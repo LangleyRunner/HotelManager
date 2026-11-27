@@ -1,60 +1,14 @@
-# Guion de demostración — Administración MVC
+# Guion de demostración: varios hoteles
 
-Duración aproximada: 3 minutos. Prepara un número de habitación libre y un piso de prueba. No muestres contraseñas ni variables con secretos.
+1. “HotelManager administra varios hoteles desde una misma cuenta. Esta administración alimentará el core de asignación de habitaciones a grupos. La asignación automática y las reservas todavía son una etapa posterior.”
+2. Iniciar sesión. Mostrar el catálogo de hoteles y registrar nombre, dirección y ciudad. Si aparece Hotel principal con datos pendientes, explicar que conserva la información de la versión anterior.
+3. “Selecciono el hotel que voy a administrar. Sus pisos, habitaciones e indicadores se cargan por separado.” Crear un piso en ese hotel.
+4. “Para crear una habitación elijo el hotel y su piso en listas. El desplegable solo muestra pisos del hotel seleccionado y el servidor vuelve a comprobar esa relación.” Registrar número 101, tipo, capacidad, tarifa y estado operativo.
+5. Crear otro hotel y un piso con el mismo nombre. Registrar también una habitación 101. Cambiar entre hoteles para mostrar que cada uno conserva sus datos.
+6. Intentar repetir 101 dentro del mismo hotel. “El servidor rechaza el duplicado. La misma numeración se permite entre hoteles, pero no dentro de uno.”
+7. Mostrar HabitacionRequest.java y HabitacionService.java. “La capacidad se valida con NotNull y Min(1). Antes de guardar también se compara el hotel del piso con el hotel recibido, incluso si se evita la interfaz.”
+8. Editar una tarifa o marcar una habitación en mantenimiento, guardar y recargar para mostrar persistencia. Los bloqueos por fechas ya no forman parte de la aplicación.
+9. Mostrar Hotel.java, Piso.java y Habitacion.java. “La relación es Hotel, Pisos y Habitaciones. Cada piso tiene un hotel y cada habitación tiene un piso del mismo hotel.”
+10. Mostrar GitHub y el enlace público de Render cuando se confirme el despliegue de esta versión.
 
-## 0:00–0:25 · Relación con el core
-
-“Este es HotelManager. El core propuesto es asignar habitaciones a huéspedes y grupos según su capacidad, las fechas y sus preferencias. Para alimentar ese proceso desarrollé la administración de pisos y habitaciones. La asignación automática es una etapa posterior.”
-
-Muestra el login e inicia sesión como administrador.
-
-## 0:25–1:10 · Administración y relación entre tablas
-
-“Primero registro un piso llamado Segundo piso. Ahora creo una habitación e ingreso su número, tipo, capacidad, tarifa y estado operativo.”
-
-Crea el piso, vuelve al formulario de habitaciones y abre el selector.
-
-“Para asignar el piso no escribo una clave foránea. Esta lista carga los registros desde PostgreSQL y aquí aparece el piso que acabo de crear.”
-
-Selecciona el piso y guarda una habitación de prueba. Muestra su nombre en la tabla.
-
-## 1:10–1:35 · MVC
-
-“El modelo contiene las entidades Habitación, Piso y Usuario. La vista son los formularios y las tablas. Los controladores reciben las solicitudes y los servicios aplican las reglas antes de guardar.”
-
-Muestra las carpetas model, controller, service y repository, y la relación ManyToOne en Habitacion.java.
-
-## 1:35–2:15 · Validación en el backend
-
-“La capacidad es un dato crítico para el core: si es incorrecta, la distribución podría no tener espacio para todos. Por eso el servidor exige que sea un entero mayor que cero.”
-
-Muestra HabitacionRequest.java: @NotNull y @Min(1), y el @Valid de HabitacionController.
-
-“Esta prueba envía directamente una petición a la API con capacidad cero, sin depender de JavaScript. Comprueba que se recibe HTTP 400 y que no aumenta el número de registros en la base.”
-
-Muestra backendCapacityAndForeignKeyValidationBeforeSaving y el resultado satisfactorio de Maven. Para grabar una petición real sin pruebas automatizadas, usa un cliente HTTP autenticado con su token CSRF; no confundas el bloqueo del formulario con validación del servidor.
-
-## 2:15–2:40 · Editar, restricciones y eliminar
-
-Cambia la capacidad o tarifa de la habitación de prueba y muestra el resultado.
-
-“El sistema también impide eliminar un piso mientras tenga habitaciones asignadas.”
-
-Intenta eliminar el piso y muestra el rechazo. Después elimina únicamente la habitación de prueba y su piso.
-
-## 2:40–3:00 · Git y despliegue
-
-“El código está versionado en GitHub. El README explica cómo instalarlo, probarlo y ejecutarlo.”
-
-Muestra el repositorio y su historial.
-
-Cuando el despliegue esté completado, muestra la URL HTTPS real y el login. No presentes localhost como despliegue público.
-
-## Pendiente antes de entregar el video
-
-- Publicar la aplicación en Render u otra plataforma.
-- Comprobar login y CRUD en la URL pública.
-- Grabar la pantalla y tu explicación con Loom u OBS.
-- Subir el video a Loom o YouTube y entregar su enlace junto al repositorio.
-
-La aplicación está preparada para desplegarse, pero no se ha publicado ni se ha grabado un video desde este entorno.
+No mostrar contraseñas ni valores de variables secretas al grabar.

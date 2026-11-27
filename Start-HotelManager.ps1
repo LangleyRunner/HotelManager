@@ -81,55 +81,54 @@ function Login {
     $r=Request '/login' 'POST' @{username='admin';password=$env:ADMIN_PASSWORD;_csrf=$csrf.token} $null $true
     Expect $r 302
     if($r.Location -match 'error'){throw 'Usuario o contrasena del administrador incorrectos.'}
-    Expect (Request '/api/habitaciones') 200
+    Expect (Request '/api/hoteles') 200
     return ((Request '/api/csrf').Body|ConvertFrom-Json).token
 }
-function Rooms { return @((Request '/api/habitaciones').Body|ConvertFrom-Json) }
-function RoomData($number,$floor,$capacity=2) {
-    return @{numero=$number;tipo='Doble';precio=55.00;disponible=$true;capacidad=$capacity;pisoId=$floor;estadoOperativo='HABILITADA'}
+function Rooms {
+    $result=@()
+    foreach($hotel in @((Request '/api/hoteles').Body|ConvertFrom-Json)){
+        $r=Request ("/api/habitaciones?hotelId="+$hotel.id)
+        Expect $r 200
+        $result+=@($r.Body|ConvertFrom-Json)
+    }
+    return @($result|Sort-Object id)
 }
+function RoomData($number,$floor,$capacity=2) {
+    return @{hotelId=$script:fixtureHotel;numero=$number;tipo='Doble';precio=55.00;disponible=$true;capacidad=$capacity;pisoId=$floor;estadoOperativo='HABILITADA'}
+}
+$fixtureHotel=$null
 try{
     $tcp=[Net.Sockets.TcpClient]::new()
     try{$tcp.Connect('localhost',$Port);throw "Puerto $Port ocupado. Usa otro con -Port; no se detuvo ningun proceso."}
     catch [Net.Sockets.SocketException]{}finally{$tcp.Dispose()}
     NewClient
     Launch
-    Expect (Request '/api/habitaciones') 401
-    Expect (Request '/api/pisos') 401
+    Expect (Request '/api/hoteles') 401
     $token=Login
-    $roomsBefore=Rooms
-    $original101=@($roomsBefore|Where-Object numero -eq 101)
-    $baseline101=if($original101.Count){$original101[0]|ConvertTo-Json -Compress -Depth 6}else{$null}
-
-    $created=Request '/api/pisos' 'POST' @{nombre=('Prueba MVC '+[guid]::NewGuid().ToString('N').Substring(0,8))} $token
+    $baseline=@(Rooms)|ConvertTo-Json -Compress -Depth 8
+    $created=Request '/api/hoteles' 'POST' @{nombre=('Prueba MVC '+[guid]::NewGuid().ToString('N'));direccion='Direccion de prueba temporal';ciudad='Ciudad de prueba'} $token
+    Expect $created 201
+    $fixtureHotel=($created.Body|ConvertFrom-Json).id
+    $created=Request '/api/pisos' 'POST' @{nombre='Primer piso';hotelId=$fixtureHotel} $token
     Expect $created 201
     $fixtureFloor=($created.Body|ConvertFrom-Json).id
-    $number=Get-Random -Minimum 1000000 -Maximum 2000000
-    while(@($roomsBefore|Where-Object numero -eq $number).Count){$number=Get-Random -Minimum 1000000 -Maximum 2000000}
-    $invalid=Request '/api/habitaciones' 'POST' (RoomData $number $fixtureFloor 0) $token
+    $before=(Rooms).Count
+    $invalid=Request '/api/habitaciones' 'POST' (RoomData 101 $fixtureFloor 0) $token
     Expect $invalid 400
-    if($invalid.Body -notmatch 'capacidad'){throw 'El error debe identificar el campo capacidad.'}
-    if((Rooms).Count -ne $roomsBefore.Count){throw 'La solicitud invalida modifico los registros.'}
-    Write-Host 'PASS backend: capacidad 0 rechazada con HTTP 400; no se guardo la habitacion.'
-    Expect (Request '/api/habitaciones' 'POST' (RoomData $number $fixtureFloor)) 403
-    Expect (Request '/api/habitaciones' 'POST' (RoomData $number 999999999) $token) 404
-    $created=Request '/api/habitaciones' 'POST' (RoomData $number $fixtureFloor) $token
+    if($invalid.Body -notmatch 'capacidad'){throw 'El error debe identificar capacidad.'}
+    if((Rooms).Count -ne $before){throw 'La solicitud invalida modifico los datos.'}
+    Expect (Request '/api/habitaciones' 'POST' (RoomData 101 $fixtureFloor)) 403
+    Expect (Request '/api/habitaciones' 'POST' (RoomData 101 999999999) $token) 404
+    $created=Request '/api/habitaciones' 'POST' (RoomData 101 $fixtureFloor) $token
     Expect $created 201
     $fixtureRoom=($created.Body|ConvertFrom-Json).id
+    Expect (Request '/api/habitaciones' 'POST' (RoomData 101 $fixtureFloor) $token) 409
     Expect (Request "/api/pisos/$fixtureFloor" 'DELETE' $null $token) 409
-    $updated=RoomData $number $fixtureFloor 3
+    Expect (Request "/api/hoteles/$fixtureHotel" 'DELETE' $null $token) 409
+    $updated=RoomData 101 $fixtureFloor 3
     $updated.precio=65.00
     $updated.estadoOperativo='MANTENIMIENTO'
     Expect (Request "/api/habitaciones/$fixtureRoom" 'PUT' $updated $token) 200
-
-    # Keep 101 untouched when it already exists, including any fields pending configuration.
-    if(-not $original101.Count){
-        $data=RoomData 101 $fixtureFloor 1
-        $data.tipo='Individual'
-        Expect (Request '/api/habitaciones' 'POST' $data $token) 201
-        $baseline101=(@(Rooms|Where-Object numero -eq 101)[0]|ConvertTo-Json -Compress -Depth 6)
-        $keepFloor=$true
-    }
     Stop-Process -Id $ownProcess.Id
     $ownProcess.WaitForExit()
     NewClient
@@ -138,22 +137,20 @@ try{
     $persisted=Request "/api/habitaciones/$fixtureRoom"
     Expect $persisted 200
     $persisted=$persisted.Body|ConvertFrom-Json
-    if($persisted.capacidad -ne 3 -or $persisted.piso.id -ne $fixtureFloor -or [decimal]$persisted.precio -ne 65 -or $persisted.estadoOperativo -ne 'MANTENIMIENTO'){
-        throw 'Los datos de prueba no persistieron correctamente despues del reinicio.'
-    }
-    $after101=@(Rooms|Where-Object numero -eq 101)[0]|ConvertTo-Json -Compress -Depth 6
-    if($after101 -cne $baseline101){throw 'La habitacion 101 cambio durante la prueba.'}
+    if($persisted.hotel.id -ne $fixtureHotel -or $persisted.capacidad -ne 3 -or $persisted.piso.id -ne $fixtureFloor -or [decimal]$persisted.precio -ne 65){throw 'La prueba no persistio tras el reinicio.'}
     Expect (Request "/api/habitaciones/$fixtureRoom" 'DELETE' $null $token) 204
-    Expect (Request "/api/habitaciones/$fixtureRoom") 404
     $fixtureRoom=$null
-    if(-not $keepFloor){
-        Expect (Request "/api/pisos/$fixtureFloor" 'DELETE' $null $token) 204
-        $fixtureFloor=$null
-    }
+    Expect (Request "/api/pisos/$fixtureFloor" 'DELETE' $null $token) 204
+    $fixtureFloor=$null
+    Expect (Request "/api/hoteles/$fixtureHotel" 'DELETE' $null $token) 204
+    $fixtureHotel=$null
+    $after=@(Rooms)|ConvertTo-Json -Compress -Depth 8
+    if($after -cne $baseline){throw 'Los registros anteriores cambiaron durante la prueba.'}
+    Expect (Request '/api/bloqueos') 404
     Expect (Request '/logout' 'POST' $null $token) 302
-    Expect (Request '/api/habitaciones') 401
+    Expect (Request '/api/hoteles') 401
     $token=$null
-    $report="PASS PostgreSQL MVC: login, pisos, FK, capacidad validada sin JavaScript, CRUD, CSRF, logout, persistencia tras reinicio y habitacion 101 conservada. Fecha: $(Get-Date -Format o)"
+    $report="PASS PostgreSQL multihotel: CRUD, hotel y piso, capacidad en backend, duplicados por hotel, CSRF, persistencia y registros anteriores conservados. Fecha: $(Get-Date -Format o)"
     Set-Content 'VERIFICACION-POSTGRESQL.txt' $report -Encoding utf8
     Write-Host $report
     Write-Host "Backend activo: $base/login.html. PID propio: $($ownProcess.Id). Detener: Stop-Process -Id $($ownProcess.Id)"
@@ -162,7 +159,8 @@ try{
     if($token -and $client){
         try{
             if($fixtureRoom){[void](Request "/api/habitaciones/$fixtureRoom" 'DELETE' $null $token)}
-            if($fixtureFloor -and -not $keepFloor){[void](Request "/api/pisos/$fixtureFloor" 'DELETE' $null $token)}
+            if($fixtureFloor){[void](Request "/api/pisos/$fixtureFloor" 'DELETE' $null $token)}
+            if($fixtureHotel){[void](Request "/api/hoteles/$fixtureHotel" 'DELETE' $null $token)}
         }catch{}
     }
     throw

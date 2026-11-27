@@ -13,13 +13,13 @@ public class PisoController {
     private final PisoService service;
     public PisoController(PisoService service) { this.service = service; }
 
-    @GetMapping public List<Piso> listar() { return service.listar(); }
+    @GetMapping public List<Piso> listar(@RequestParam Long hotelId) { return service.listar(hotelId); }
     @GetMapping("/{id}") public Piso buscar(@PathVariable Long id) { return service.buscar(id); }
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
-    public Piso crear(@Valid @RequestBody PisoRequest datos) { return service.crear(datos.nombre()); }
+    public Piso crear(@Valid @RequestBody PisoRequest datos) { return service.crear(datos); }
     @PutMapping("/{id}")
     public Piso actualizar(@PathVariable Long id, @Valid @RequestBody PisoRequest datos) {
-        return service.actualizar(id, datos.nombre());
+        return service.actualizar(id, datos);
     }
     @DeleteMapping("/{id}") @ResponseStatus(HttpStatus.NO_CONTENT)
     public void eliminar(@PathVariable Long id) { service.eliminar(id); }

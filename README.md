@@ -1,111 +1,86 @@
-HotelManager es un proyecto para administrar las habitaciones de un hotel. Permite registrar pisos y habitaciones, modificar sus datos y consultar su capacidad, tarifa y estado.
+# HotelManager
 
-Esta parte administrativa servirá como base para desarrollar la asignación de habitaciones a huéspedes y grupos.
-Qué incluye
-- Inicio y cierre de sesión.
-- Registro, consulta, edición y eliminación de pisos.
-- Registro, consulta, edición y eliminación de habitaciones.
-- Selección del piso mediante una lista cargada desde la base de datos.
-- Indicadores de habitaciones, plazas configuradas y habitaciones en mantenimiento.
-- Almacenamiento de los datos en PostgreSQL.
-Core del proyecto
-La propuesta es que el sistema encuentre cómo distribuir a un grupo entre las habitaciones disponibles, tomando en cuenta la cantidad de personas, las fechas y preferencias como quedarse en el mismo piso.
+HotelManager permite administrar varios hoteles, sus pisos y sus habitaciones desde una misma cuenta de administrador.
 
-Para eso, primero se necesita administrar correctamente la capacidad, el piso, la tarifa y el estado de cada habitación.
+## Qué incluye
 
-Por ahora está desarrollada esa administración. La asignación automática, las reservas por fechas y el registro de entrada y salida quedan como siguientes etapas.
-Tecnologías utilizadas
-- Java 25.
-- Spring Boot 4.1.1.
-- Spring Security.
-- Spring Data JPA y Hibernate.
-- PostgreSQL.
-- Maven.
-- HTML, CSS y JavaScript.
-- Docker.
-- Git y GitHub.
-La carpeta frontend conserva el proyecto inicial de Ext JS. Como hubo un problema durante su activación, la interfaz que funciona actualmente está hecha con HTML, CSS y JavaScript.
-Organización del código
-El proyecto sigue MVC. Las entidades representan los datos, las páginas HTML muestran la interfaz y los controladores reciben las solicitudes.
+- Registro, consulta, edición y eliminación de hoteles, pisos y habitaciones.
+- Selector de hotel para consultar sus catálogos e indicadores por separado.
+- Capacidad, tarifa, disponibilidad actual y estado operativo de las habitaciones.
+- Inicio de sesión, rol ADMIN, contraseñas BCrypt y protección CSRF.
 
-Dentro del backend están estas carpetas:
-- model: entidades de habitaciones, pisos y usuarios.
-- controller: operaciones disponibles en la API.
-- service: reglas para consultar y modificar los datos.
-- repository: acceso a la base de datos.
-- security: configuración del login y los permisos.
-La interfaz se encuentra en backend/src/main/resources/static.
-Validaciones
-La capacidad de una habitación es importante para la futura asignación de huéspedes. Por eso se valida en el backend que sea un número entero mayor que cero, aunque se envíe la solicitud sin usar el formulario.
+La relación principal es **Hotel → Pisos → Habitaciones**. Los hoteles guardan nombre, dirección y ciudad. Una habitación pertenece a un piso y queda vinculada al mismo hotel para controlar su numeración.
 
-También se comprueba que:
-- La tarifa sea positiva y tenga como máximo dos decimales.
-- El número de habitación sea positivo y no esté repetido.
-- El piso seleccionado exista.
-- El estado operativo sea válido.
-- No se elimine un piso que tenga habitaciones asignadas.
-El acceso a las operaciones requiere el rol ADMIN. Las contraseñas se guardan con BCrypt y las solicitudes de modificación están protegidas con CSRF.
-Cómo ejecutarlo
-Necesitas Java 25, PowerShell y PostgreSQL en ejecución.
+## Core propuesto
 
-Primero clona el repositorio:
+La siguiente etapa será buscar cómo alojar a un grupo según la capacidad, las fechas y sus preferencias. Se intentará mantener al grupo en un mismo hotel y, si el usuario lo permite, comparar opciones entre hoteles.
+
+Por ahora está implementada la administración que alimentará ese proceso. Las reservas por fechas, la búsqueda de combinaciones y la asignación automática todavía no están implementadas.
+
+## Validaciones
+
+El backend comprueba que la capacidad sea un entero mayor que cero y que la tarifa sea positiva. También exige un hotel y un piso existentes y comprueba que el piso pertenezca al hotel recibido.
+
+Una habitación 101 puede existir en dos hoteles diferentes, pero no repetirse dentro del mismo hotel, aunque se cambie de piso. Los nombres de pisos también son únicos dentro de cada hotel, sin distinguir mayúsculas. Las escrituras se coordinan por hotel para rechazar duplicados incluso con solicitudes simultáneas; la base de datos también tiene restricciones compuestas.
+
+No se puede eliminar un hotel con pisos o habitaciones ni un piso con habitaciones. Para evitar cambios accidentales, no se trasladan pisos ni habitaciones entre hoteles desde los formularios de edición. El administrador tiene acceso a todos los hoteles: el selector organiza los datos, no representa cuentas privadas independientes.
+
+## Datos anteriores
+
+Al arrancar esta versión, los pisos y habitaciones anteriores se asignan a **Hotel principal**. Su dirección y ciudad quedan como “Pendiente de completar” hasta que el administrador ingrese los datos reales. Las habitaciones anteriores sin piso o capacidad siguen pendientes de configurar; no se les inventan estos datos.
+
+La migración cambia la numeración única global por numeración única dentro de cada hotel y puede ejecutarse varias veces sin duplicar los datos ya migrados.
+
+La funcionalidad de bloqueos fue retirada de la pantalla y del backend. Si existe la tabla anterior de bloqueos, sus registros se conservan sin utilizarse. No se borra esa tabla automáticamente. Una habitación todavía referenciada por ese historial no podrá borrarse hasta que se revise su conservación; esto no impide editarla.
+
+## Tecnologías y organización
+
+Java 25, Spring Boot 4.1.1, Spring Security, Spring Data JPA, Hibernate, PostgreSQL, Maven, HTML, CSS, JavaScript y Docker.
+
+- `model`: Hotel, Piso, Habitacion y Usuario.
+- `controller`: API y DTO con validaciones.
+- `service`: reglas del negocio y migración de datos anteriores.
+- `repository`: consultas a la base de datos.
+- `security`: autenticación y permisos.
+- `backend/src/main/resources/static`: interfaz actual.
+
+La carpeta frontend conserva el proyecto inicial de Ext JS; la interfaz actual se sirve desde el backend.
+
+## Ejecución local
+
+Necesitas Java 25, PowerShell y PostgreSQL.
+
+```powershell
 git clone https://github.com/LangleyRunner/HotelManager.git
 cd HotelManager
-Compila el proyecto y ejecuta las pruebas:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Maven.ps1 verify
-Después inicia la aplicación:
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-HotelManager.ps1 -Port 8081
-El script pide la contraseña de PostgreSQL y la del administrador. Luego puedes entrar en:
+```
 
-http://localhost:8081/login.html
+Abre http://localhost:8081/login.html y utiliza el usuario admin. El lanzador pide las contraseñas sin guardarlas en archivos. ADMIN_PASSWORD crea el administrador si falta y no cambia una contraseña ya registrada.
 
-El usuario es admin, con la contraseña configurada. Para registrar una habitación, primero debes crear un piso.
+Se pueden configurar DB_URL, DB_USER y DB_PASSWORD, o DB_HOST, DB_PORT y DB_NAME. El servidor usa PORT o SERVER_PORT. El arranque incorpora los cambios de esquema y migra los datos anteriores; haz una copia de la base antes de actualizar un entorno con datos importantes.
 
-Puedes detener la aplicación con Ctrl+C en la terminal.
-Base de datos
-La configuración local utiliza la base hotelmanager_db, el usuario hotelmanager y el puerto 5432.
+Para comprobar el CRUD con registros temporales y persistencia después de reiniciar:
 
-Si necesitas otra configuración, puedes usar las variables DB_URL, DB_USER y DB_PASSWORD. También se pueden definir por separado DB_HOST, DB_PORT y DB_NAME.
-
-ADMIN_PASSWORD crea el administrador si todavía no existe. No cambia la contraseña de un usuario ya registrado.
-Habitaciones registradas anteriormente
-Los registros anteriores se conservan. Si una habitación no tiene capacidad, piso o estado operativo, aparece como pendiente de configurar. Estos datos se completan desde Editar.
-Pruebas realizadas
-La suite de integración cubre el acceso, los catálogos y los bloqueos por fechas. Se revisaron el login, los permisos, el CRUD, las validaciones y la relación entre pisos y habitaciones.
-
-También se comprobó que los datos permanecen en PostgreSQL después de reiniciar el backend, conservando la habitación 101.
-
-Para repetir la verificación, usa un puerto libre:
+```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\Start-HotelManager.ps1 -Verify -Port 8081
-Estado de la entrega
-Aplicación publicada: https://hotelmanager-rnt3.onrender.com/
+```
 
-Los cambios nuevos deben subirse a GitHub y desplegarse en Render para aparecer en esa dirección.
+## API
+
+- GET/POST /api/hoteles; GET/PUT/DELETE /api/hoteles/{id}.
+- GET /api/pisos?hotelId={id}; POST /api/pisos; GET/PUT/DELETE /api/pisos/{id}.
+- GET /api/habitaciones?hotelId={id}; POST /api/habitaciones; GET/PUT/DELETE /api/habitaciones/{id}.
+
+Las escrituras de pisos incluyen hotelId. Las de habitaciones incluyen hotelId y pisoId. Los listados de pisos y habitaciones requieren hotelId para evitar mezclar catálogos.
+
+## Despliegue
+
+El Dockerfile y render.yaml configuran el despliegue con PostgreSQL. Enlace del servicio: https://hotelmanager-rnt3.onrender.com/login.html . Los cambios deben desplegarse en Render para aparecer allí; el estado de una versión nueva se comprueba en el panel. /health devuelve UP solo después de completar el arranque y conectar con la base.
 
 ## Autor
 
 [LangleyRunner](https://github.com/LangleyRunner)
 
-## Licencia
-
 El proyecto todavía no tiene una licencia definida.
-
-## Bloqueos de habitaciones
-
-La tabla `bloqueos_habitacion` se relaciona con `habitaciones` mediante `habitacion_id`. Guarda fecha inicial, fecha final y motivo. Desde la administración se pueden crear, consultar, editar y eliminar bloqueos, escogiendo la habitación en un desplegable.
-
-Las dos fechas están incluidas. Un bloqueo del 20 al 22 termina al finalizar el día 22; otro bloqueo puede empezar el 23. Se permiten bloqueos de un solo día y se conservan los anteriores para consultar el historial.
-
-El backend rechaza fechas invertidas, datos incompletos, habitaciones inexistentes y periodos superpuestos de una misma habitación. Al modificar un bloqueo se excluye su propio registro de la comparación. Las operaciones bloquean la fila de la habitación dentro de la transacción para evitar que dos peticiones simultáneas creen bloqueos que se crucen. No se puede eliminar una habitación mientras tenga bloqueos registrados.
-
-La consulta por fechas compara el periodo solicitado con los bloqueos y muestra las habitaciones sin cruces. Esta es una restricción que utilizará el core; todavía no calcula reservas ni asigna grupos automáticamente. Que una habitación no tenga bloqueos no significa que tenga disponibilidad confirmada.
-
-API para administradores:
-
-- `GET /api/bloqueos`: listar.
-- `POST /api/bloqueos`: crear con `habitacionId`, `fechaInicio`, `fechaFin` y `motivo`.
-- `PUT /api/bloqueos/{id}`: editar.
-- `DELETE /api/bloqueos/{id}`: eliminar.
-- `GET /api/bloqueos/consulta?inicio=2027-01-20&fin=2027-01-23`: comparar fechas.
-
-Al iniciar la nueva versión, Hibernate incorpora la tabla con `ddl-auto=update`; no se borran las habitaciones existentes.

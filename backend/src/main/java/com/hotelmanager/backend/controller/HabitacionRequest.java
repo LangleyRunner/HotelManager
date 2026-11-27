@@ -15,6 +15,7 @@ public record HabitacionRequest(
     @NotNull(message = "Indica la disponibilidad actual") Boolean disponible,
     @NotNull(message = "La capacidad es obligatoria")
     @Min(value = 1, message = "La capacidad debe ser al menos 1 huésped") Integer capacidad,
+    @NotNull(message = "Selecciona un hotel") @Positive Long hotelId,
     @NotNull(message = "Selecciona un piso")
     @Positive(message = "El piso seleccionado no es válido") Long pisoId,
     @NotNull(message = "Selecciona el estado operativo") EstadoOperativo estadoOperativo

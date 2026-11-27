@@ -1,4 +1,3 @@
-
 package com.hotelmanager.backend.model;
 
 import jakarta.persistence.*;
@@ -6,14 +5,14 @@ import jakarta.validation.constraints.*;
 import java.math.BigDecimal;
 
 @Entity
-@Table(name = "habitaciones")
+@Table(name = "habitaciones", uniqueConstraints = @UniqueConstraint(name="uq_habitacion_hotel_numero", columnNames={"hotel_id","numero"}))
 public class Habitacion {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true)
+    @Column(nullable = false)
     @NotNull @Min(1) private Integer numero;
 
     @Column(nullable = false)
@@ -37,6 +36,12 @@ public class Habitacion {
     @Column(name = "estado_operativo", length = 30)
     private EstadoOperativo estadoOperativo;
 
+    // Kept directly to enforce room-number uniqueness per hotel in the database.
+    @ManyToOne(fetch=FetchType.EAGER)
+    @JoinColumn(name="hotel_id", foreignKey=@ForeignKey(name="fk_habitacion_hotel"))
+    private Hotel hotel;
+    public Hotel getHotel(){return hotel;}
+    public void setHotel(Hotel value){hotel=value;}
     public Integer getCapacidad() { return capacidad; }
     public void setCapacidad(Integer capacidad) { this.capacidad = capacidad; }
     public Piso getPiso() { return piso; }
