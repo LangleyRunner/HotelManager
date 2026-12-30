@@ -18,6 +18,7 @@ async function solicitud(url,method='GET',data){
 function botones(){for(const id of ['save-hotel','save-floor','save-room','refresh','hotel-actual','logout','cancel-hotel','cancel-floor','cancel-room'])$(id).disabled=ocupado;
  $('save-floor').disabled=ocupado||!hotelId();$('save-room').disabled=ocupado||!hotelId()||!pisos.length;
  document.querySelectorAll('.row-actions button').forEach(b=>b.disabled=ocupado);
+ if(typeof coreBotones==='function')coreBotones();
 }
 function limpiar(){ $('formulario').reset();$('id').value='';$('save-room').textContent='Guardar habitación';$('tipo').querySelectorAll('[data-legacy]').forEach(o=>o.remove()); }
 function limpiarPiso(){ $('form-piso').reset();$('piso-id').value='';$('save-floor').textContent='Guardar piso'; }
@@ -35,11 +36,13 @@ function render(){
 }
 async function cargarDetalle(){
  const version=++carga,id=hotelId();pisos=[];habitaciones=[];render();if(!id)return;
- try{const datos=await Promise.all([solicitud('/api/pisos?hotelId='+id),solicitud('/api/habitaciones?hotelId='+id)]);if(version!==carga||hotelId()!==id)return;pisos=datos[0];habitaciones=datos[1];render();}
+ try{const datos=await Promise.all([solicitud('/api/pisos?hotelId='+id),solicitud('/api/habitaciones?hotelId='+id)]);if(version!==carga||hotelId()!==id)return;pisos=datos[0];habitaciones=datos[1];render();
+ document.dispatchEvent(new Event('catalogo-actualizado'));}
  catch(e){if(version===carga)throw e;}
 }
 async function cargar(preferido=hotelId()){
- hoteles=await solicitud('/api/hoteles');$('hotel-actual').replaceChildren(opcion('Selecciona un hotel',''));
+ hoteles=await solicitud('/api/hoteles');
+ document.dispatchEvent(new CustomEvent('hoteles-cargados',{detail:hoteles}));$('hotel-actual').replaceChildren(opcion('Selecciona un hotel',''));
  hoteles.forEach(h=>$('hotel-actual').append(opcion(h.nombre+' · '+h.ciudad,String(h.id))));
  $('hotel-actual').value=String(hoteles.some(h=>h.id===preferido)?preferido:hoteles[0]?.id||'');await cargarDetalle();
 }
