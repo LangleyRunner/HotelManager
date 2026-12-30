@@ -116,6 +116,19 @@ class BackendApplicationTests {
         assertEquals(302,send("/logout","POST",null,token).statusCode());
         assertEquals(401,send("/api/hoteles","GET",null,null).statusCode());
     }
+    @Test void loginAliasRedirectsAndKeepsPostAuthenticationProtected() throws Exception {
+        var page = send("/login", "GET", null, null);
+        assertEquals(302, page.statusCode());
+        assertEquals("/login.html", URI.create(page.headers().firstValue("Location").orElseThrow()).getPath());
+        assertEquals(200, send("/login.html", "GET", null, null).statusCode());
+        assertEquals(403, send("/login", "POST", "username=admin&password=incorrecta", null).statusCode());
+        var failed = send("/login", "POST", "username=admin&password=incorrecta&_csrf="
+            + URLEncoder.encode(csrf(), StandardCharsets.UTF_8), null);
+        assertEquals(302, failed.statusCode());
+        assertTrue(failed.headers().firstValue("Location").orElseThrow().endsWith("/login.html?error"));
+        login();
+        assertEquals(200, send("/", "GET", null, null).statusCode());
+    }
     @Test void nonAdminCannotManageHotelsOrTheirCatalogs() throws Exception {
         Usuario u=new Usuario();u.setUsername("limited-"+UUID.randomUUID());u.setPassword(encoder.encode(TEST_PASSWORD));u.setRol("USER");users.saveAndFlush(u);
         try{String t=login(u.getUsername(),TEST_PASSWORD);for(String p:new String[]{"/api/hoteles","/api/pisos","/api/habitaciones"}){
